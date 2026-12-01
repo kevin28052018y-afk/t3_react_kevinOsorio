@@ -18,23 +18,13 @@ import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import { C, theme, fondoCesped } from '../shared/tema';
 import { validarCorreo, validarPasswordLogin } from '../shared/validaciones';
+import { apiFetch, guardarSesion } from '../shared/api';
 
 // Destino según el rol del usuario
 const RUTA_POR_ROL = {
-  admin: '/admin',
+  administrador: '/admin',
   capitan: '/capitan',
 };
-
-// TEMPORAL: reemplaza esta función por tu llamada real (API / Firebase / Supabase).
-// Debe devolver { nombre, rol } donde el rol lo decide el SERVIDOR, no el navegador.
-async function autenticar(correo, password) {
-  if (!correo || !password) throw new Error('Credenciales inválidas');
-  return {
-    nombre: correo.split('@')[0],
-    correo,
-    rol: correo.toLowerCase().startsWith('admin') ? 'admin' : 'capitan',
-  };
-}
 
 export default function Login() {
   const navigate = useNavigate();
@@ -62,19 +52,27 @@ export default function Login() {
 
     setCargando(true);
     try {
-      const usuario = await autenticar(correo.trim(), password);
+      // El servidor decide si el correo existe y si la clave es correcta (401 si no)
+      const data = await apiFetch('/api/login', {
+        metodo: 'POST',
+        cuerpo: { email: correo.trim(), password },
+      });
 
-      const destino = RUTA_POR_ROL[usuario.rol];
+      const destino = RUTA_POR_ROL[data.usuario.rol];
       if (!destino) {
         setErrorGeneral('Tu cuenta no tiene acceso al panel.');
         return;
       }
 
-      localStorage.setItem('sesion', JSON.stringify(usuario));
+      guardarSesion(data);
       navigate(destino, { replace: true });
     } catch (err) {
-      // Mensaje genérico: no revela si el correo existe o no
-      setErrorGeneral('Correo o contraseña incorrectos.');
+      // 401 -> mensaje genérico (no revela si el correo existe); otros -> el error real
+      setErrorGeneral(
+        err.status === 401 || err.status === 400
+          ? 'Correo o contraseña incorrectos.'
+          : err.message
+      );
     } finally {
       setCargando(false);
     }

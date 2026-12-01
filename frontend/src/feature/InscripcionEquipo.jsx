@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Box,
   Container,
@@ -6,7 +7,6 @@ import {
   Alert,
   Stack,
   TextField,
-  MenuItem,
   Button,
   IconButton,
   InputAdornment,
@@ -20,12 +20,14 @@ import {
   validarPasswordNueva,
   validarConfirmacion,
 } from '../shared/validaciones';
+import { apiFetch, guardarSesion } from '../shared/api';
 
 const ERRORES_VACIOS = { equipo: '', nombre: '', correo: '', password: '', confirmacion: '' };
 
 export default function InscripcionEquipo({ C }) {
-  // Estados del formulario
-  const [rol, setRol] = useState('capitan');
+  const navigate = useNavigate();
+
+  // Estados del formulario (el registro público es SOLO de capitanes)
   const [nombre, setNombre] = useState('');
   const [equipo, setEquipo] = useState('');
   const [correo, setCorreo] = useState('');
@@ -39,15 +41,13 @@ export default function InscripcionEquipo({ C }) {
   const [cargando, setCargando] = useState(false);
   const [enviado, setEnviado] = useState(false);
 
-  const esCapitan = rol === 'capitan';
-
   const campo = (nombreCampo, mensaje) =>
     setErrores((prev) => ({ ...prev, [nombreCampo]: mensaje }));
 
   const validarTodo = () => {
     const nuevos = {
-      equipo: esCapitan ? validarEquipo(equipo) : '',
-      nombre: validarNombre(nombre, esCapitan ? 'nombre del capitán' : 'nombre del administrador'),
+      equipo: validarEquipo(equipo),
+      nombre: validarNombre(nombre, 'nombre del capitán'),
       correo: validarCorreo(correo),
       password: validarPasswordNueva(password),
       confirmacion: validarConfirmacion(password, confirmacion),
@@ -61,29 +61,26 @@ export default function InscripcionEquipo({ C }) {
     setErrorGeneral('');
     if (!validarTodo()) return;
 
-    // Nunca se imprime la contraseña
-    const datosRegistro = {
-      rol,
-      nombre: nombre.trim(),
-      correo: correo.trim(),
-      ...(esCapitan && { equipo: equipo.trim() }),
-    };
-
     setCargando(true);
     try {
-      console.log('Datos enviados:', datosRegistro);
-      // Aquí iría tu llamada a la API / Firebase / Supabase (con password)
+      // El rol NO se envía: el servidor siempre crea 'capitan'
+      const data = await apiFetch('/api/register', {
+        metodo: 'POST',
+        cuerpo: {
+          nombreEquipo: equipo.trim(),
+          nombreCapitan: nombre.trim(),
+          email: correo.trim(),
+          password,
+        },
+      });
+      guardarSesion(data);
       setEnviado(true);
+      setTimeout(() => navigate('/capitan', { replace: true }), 1500);
     } catch (err) {
-      setErrorGeneral('No pudimos completar el registro. Inténtalo de nuevo.');
+      setErrorGeneral(err.message || 'No pudimos completar el registro. Inténtalo de nuevo.');
     } finally {
       setCargando(false);
     }
-  };
-
-  const cambiarRol = (nuevoRol) => {
-    setRol(nuevoRol);
-    setErrores(ERRORES_VACIOS);
   };
 
   const botonVer = (
@@ -102,43 +99,26 @@ export default function InscripcionEquipo({ C }) {
     <Box id="inscripcion" sx={{ bgcolor: C.yellow, py: { xs: 6, md: 9 } }}>
       <Container maxWidth="sm">
         <Typography variant="h2" sx={{ fontSize: '2.4rem' }}>
-          {esCapitan ? 'Inscribe a tu equipo' : 'Registro de Administrador'}
+          Inscribe a tu equipo
         </Typography>
 
         <Typography sx={{ mt: 1, mb: 3 }}>
-          {esCapitan
-            ? 'Cupos limitados a 8 equipos por categoría.'
-            : 'Acceso exclusivo para la gestión y organización del torneo.'}
+          Cupos limitados a 8 equipos por categoría.
         </Typography>
 
         {enviado ? (
           <Alert severity="success" sx={{ fontSize: '1rem' }}>
-            {esCapitan
-              ? `Listo, ${equipo.trim()} quedó inscrito. Te escribiremos a ${correo.trim()}, ${nombre.trim()}, con el calendario.`
-              : `Cuenta de administrador creada para ${nombre.trim()}. Te enviamos los accesos a ${correo.trim()}.`}
+            `Listo, ${equipo.trim()} quedó inscrito. Entrando a tu panel...`
           </Alert>
         ) : (
           <Stack component="form" noValidate onSubmit={inscribir} spacing={2}>
             <Alert severity="info">
-              Registro exclusivo para <strong>Capitanes</strong> y <strong>Administradores</strong>.
-              Los jugadores no tienen acceso de registro.
+              Registro exclusivo para <strong>Capitanes</strong>. Los jugadores no tienen acceso de registro.
             </Alert>
 
             {errorGeneral && <Alert severity="error">{errorGeneral}</Alert>}
 
             <TextField
-              select
-              label="Rol en el torneo"
-              value={rol}
-              onChange={(e) => cambiarRol(e.target.value)}
-              sx={{ bgcolor: '#fff' }}
-            >
-              <MenuItem value="capitan">Capitán de equipo</MenuItem>
-              <MenuItem value="admin">Administrador del torneo</MenuItem>
-            </TextField>
-
-            {esCapitan && (
-              <TextField
                 label="Nombre del equipo"
                 value={equipo}
                 onChange={(e) => setEquipo(e.target.value)}
@@ -147,14 +127,13 @@ export default function InscripcionEquipo({ C }) {
                 helperText={errores.equipo}
                 sx={{ bgcolor: '#fff' }}
               />
-            )}
 
             <TextField
-              label={esCapitan ? 'Nombre del capitán' : 'Nombre del administrador'}
+              label="Nombre del capitán"
               value={nombre}
               onChange={(e) => setNombre(e.target.value)}
               onBlur={() =>
-                campo('nombre', validarNombre(nombre, esCapitan ? 'nombre del capitán' : 'nombre del administrador'))
+                campo('nombre', validarNombre(nombre, 'nombre del capitán'))
               }
               error={!!errores.nombre}
               helperText={errores.nombre}
@@ -205,7 +184,7 @@ export default function InscripcionEquipo({ C }) {
               disabled={cargando}
               sx={{ bgcolor: C.night, color: '#fff', '&:hover': { bgcolor: C.turf } }}
             >
-              {cargando ? 'Enviando...' : esCapitan ? 'Inscribir equipo' : 'Registrar administrador'}
+              {cargando ? 'Enviando...' : 'Inscribir equipo'}
             </Button>
           </Stack>
         )}
